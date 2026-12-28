@@ -85,12 +85,12 @@ Never import overlapping blocks into a live store. See the
 
 ## Container image and Kubernetes
 
-The public image is `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0` (amd64 and arm64; multi-arch Dockerfile,
+The public image is `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1` (amd64 and arm64; multi-arch Dockerfile,
 non-root, Python 3.12 slim, plus a jlink Java runtime and the AWS RCF jars for the default
 ensemble; the jars are downloaded at build time and checked against pinned hashes):
 
 ```sh
-docker run --rm -v $PWD/my-config.yaml:/etc/anomaly-detection/config.yaml:ro -p 8080:8080 ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0
+docker run --rm -v $PWD/my-config.yaml:/etc/anomaly-detection/config.yaml:ro -p 8080:8080 ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1
 ```
 
 To run local source in either Compose example, use
