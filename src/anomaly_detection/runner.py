@@ -34,6 +34,16 @@ def build_pipeline(d: DetectorConfig, key: LabelKey, interval: float) -> SeriesP
     )
 
 
+def _replay(pipe: SeriesPipeline, points: list[tuple[float, float]]) -> None:
+    """Feed history to a pipeline nobody else sees yet, so no lock is needed."""
+    try:
+        for ts, value in points:
+            pipe.update(ts, value)
+    except BaseException:
+        pipe.close()  # unpublished, nothing else would release its forest
+        raise
+
+
 @dataclass
 class DetectorState:
     cfg: DetectorConfig
@@ -220,21 +230,23 @@ class Runner:
             st.last_seen.clear()
             st.fresh.clear()
             st.cold.clear()
-            for key in sorted(data):
-                points, last = data[key]
-                if end - points[-1][0] > st.stale_after:
-                    continue  # series is already gone, do not spend a model on it
-                pipe = self._new_pipeline(st, key)
-                if pipe is None:
-                    dropped += 1
-                    continue
-                for ts, value in points:
-                    pipe.update(ts, value)
-                fed += len(points)
+        # Replay outside the lock, so scrapes are answered meanwhile. Publish series one by one.
+        for key in sorted(data):
+            points, last = data[key]
+            if end - points[-1][0] > st.stale_after:
+                continue  # series is already gone, do not spend a model on it
+            pipe = self._new_pipeline(st, key)
+            if pipe is None:
+                dropped += 1
+                continue
+            _replay(pipe, points)
+            fed += len(points)
+            with st.lock:
                 st.pipelines[key] = pipe
                 st.last_seen[key] = last
                 if points[-1][0] == end:
                     st.fresh.add(key)
+        with st.lock:
             st.series_dropped = dropped
             st.backfill_samples = fed
             st.startup_end = end if st.cfg.pair_queries and st.pipelines else None
@@ -371,29 +383,27 @@ class Runner:
         except QueryError as exc:
             log.warning("history for new series of %s failed, will retry: %s", st.cfg.name, exc)
             return
-        with st.lock:
-            for key in st.cold.intersection(live):
-                st.cold.discard(key)
-                if key not in data:
-                    continue
-                points, last = data[key]
-                # Never rewind the live observation or replay an expired model.
-                if ts - points[-1][0] > st.stale_after or last > live[key].timestamp:
-                    continue
-                if last == live[key].timestamp:
-                    points.pop()  # use the live value exactly once, at this tick
-                elif points[-1][0] == ts:
-                    continue  # the two reads disagree about the latest observation
-                old = st.pipelines[key]
-                if len(points) + 1 <= old.samples:
-                    continue
-                pipe = self._new_pipeline(st, key, ignore_limits=True)
-                if pipe is not None:
-                    for t, v in points:
-                        pipe.update(t, v)
-                    pipe.update(ts, live[key].value)
-                    old.close()
+        for key in st.cold.intersection(live):
+            st.cold.discard(key)
+            if key not in data:
+                continue
+            points, last = data[key]
+            # Never rewind the live observation or replay an expired model.
+            if ts - points[-1][0] > st.stale_after or last > live[key].timestamp:
+                continue
+            if last == live[key].timestamp:
+                points.pop()  # use the live value exactly once, at this tick
+            elif points[-1][0] == ts:
+                continue  # the two reads disagree about the latest observation
+            old = st.pipelines[key]
+            if len(points) + 1 <= old.samples:
+                continue
+            pipe = self._new_pipeline(st, key, ignore_limits=True)
+            if pipe is not None:
+                _replay(pipe, [*points, (ts, live[key].value)])
+                with st.lock:
                     st.pipelines[key] = pipe
+                old.close()
         log.info("late backfill of %s done for new series", st.cfg.name)
 
     def _finish(self, st: DetectorState, ts: float, started: float) -> None:
