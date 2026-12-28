@@ -71,7 +71,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
         - name: anomaly-detection
-          image: ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0
+          image: ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1
           args: ["run", "--config", "/etc/anomaly-detection/config.yaml"]
           ports: [{name: metrics, containerPort: 8080}]
           volumeMounts:
