@@ -6,7 +6,7 @@ import pytest
 from prometheus_client.parser import text_string_to_metric_families
 
 from anomaly_detection.config import Config
-from anomaly_detection.exporter import make_server, serve_in_thread
+from anomaly_detection.exporter import DetectorCollector, make_server, serve_in_thread
 from anomaly_detection.pipeline import SeriesPipeline
 from anomaly_detection.prom import InstantSample, PromClient, QueryError
 from anomaly_detection.runner import Runner
@@ -593,3 +593,19 @@ def test_interrupted_replay_closes_the_pipeline(fake_prom, monkeypatch):
     with pytest.raises(RuntimeError):
         runner.backfill(runner.states[0], end)
     assert len(closed) == 1 and not runner.states[0].pipelines
+
+
+def test_backfill_complete_never_comes_with_a_partial_snapshot(fake_prom, monkeypatch):
+    end, _ = history()
+    fake_prom.handler = lambda p, q: (200, matrix(({}, [(end, "2")])))
+    _, runner = build(fake_prom, model={"kind": "static", "upper": 1})
+    collect = DetectorCollector._collect_series
+
+    def finish_after_snapshot(st, now, fam):
+        collect(st, now, fam)
+        runner.backfill(st, end)
+
+    monkeypatch.setattr(DetectorCollector, "_collect_series", staticmethod(finish_after_snapshot))
+    metrics = read_export(runner, end)
+    assert "anomaly_score" not in metrics  # the snapshot was taken before the backfill
+    assert metrics["anomaly_detector_backfill_complete"][0].value == 0

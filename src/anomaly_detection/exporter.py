@@ -149,6 +149,8 @@ class DetectorCollector:
         }
 
         for st in self._runner.states:
+            # Read before the series snapshot, so a 1 never comes with a partial one.
+            complete = st.backfill_complete
             self._collect_series(st, now, fam)
             name = st.cfg.name
             det["managed"].add_metric([name], len(st.pipelines))
@@ -160,7 +162,7 @@ class DetectorCollector:
             det["lag"].add_metric([name], st.evaluation_lag)
             det["duration"].add_metric([name], st.evaluation_duration)
             det["last_ok"].add_metric([name], st.last_evaluation_ts)
-            det["backfill"].add_metric([name], 1 if st.backfill_complete else 0)
+            det["backfill"].add_metric([name], 1 if complete else 0)
             det["backfill_samples"].add_metric([name], st.backfill_samples)
             det["startup_catchup"].add_metric([name], st.startup_catchup_samples)
 
