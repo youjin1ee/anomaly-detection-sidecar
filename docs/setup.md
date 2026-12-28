@@ -7,7 +7,7 @@ The detector reads from a store that speaks the Prometheus HTTP API and exposes 
 - [Kubernetes](#kubernetes)
 - [Python from a checkout](#python-from-a-checkout)
 
-The container image is `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0` (amd64 and arm64).
+The container image is `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1` (amd64 and arm64).
 
 ## How much history do I need?
 
@@ -91,7 +91,7 @@ in `config.yaml` to keep `/metrics` private):
 
 ```sh
 docker run -d --name anomaly-detection --network host -e METRICS_URL=http://127.0.0.1:9090 \
-  -v "$PWD/config.yaml:/etc/anomaly-detection/config.yaml:ro" ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0
+  -v "$PWD/config.yaml:/etc/anomaly-detection/config.yaml:ro" ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1
 docker exec anomaly-detection anomaly-detection validate \
   --config /etc/anomaly-detection/config.yaml --check
 ```
@@ -264,5 +264,5 @@ Messages from `validate --check` and the log.
 | `backfill ... replays N samples, this model needs` | raise `backfill` for that detector |
 | `ensemble member awsrcf-nab is off` | no JVM: use the container image, or see Python from a checkout |
 | `backfill of <name> failed, retrying` (log) | same causes as above; run the check |
-| `ImagePullBackOff` or `InvalidImageName` | the node must be able to pull `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0`; check the name in `image` and access to ghcr.io |
+| `ImagePullBackOff` or `InvalidImageName` | the node must be able to pull `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1`; check the name in `image` and access to ghcr.io |
 | `/readyz` says `backfill not complete` | still replaying, or the store query fails: read the log |

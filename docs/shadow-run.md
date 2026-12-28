@@ -30,7 +30,7 @@
 
 실제 배포 순서. 주소, 계정, 비밀은 환경별 값으로 바꿔 씀
 
-- 이미지는 공개 이미지 `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0`(amd64, arm64)를 씀. 클러스터가 ghcr.io에서 받지 못할 때만 아래 두 항목으로 비공개 레지스트리에 올리고 `shadow.yaml`의 `image`를 바꿈
+- 이미지는 공개 이미지 `ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1`(amd64, arm64)를 씀. 클러스터가 ghcr.io에서 받지 못할 때만 아래 두 항목으로 비공개 레지스트리에 올리고 `shadow.yaml`의 `image`를 바꿈
 - 이미지 레지스트리
   - 비공개 프로젝트(`anomaly-shadow`)를 새로 만들고 그 프로젝트에만 push와 pull 권한이 있는 로봇 계정을 만듦(만료 30일)
   - 관리자 권한은 이 두 가지에만 한 번 사용. 이후 push와 클러스터 pull은 로봇 계정만 사용
