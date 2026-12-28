@@ -1,3 +1,4 @@
+import threading
 import urllib.error
 import urllib.request
 
@@ -6,6 +7,7 @@ from prometheus_client.parser import text_string_to_metric_families
 
 from anomaly_detection.config import Config
 from anomaly_detection.exporter import make_server, serve_in_thread
+from anomaly_detection.pipeline import SeriesPipeline
 from anomaly_detection.prom import InstantSample, PromClient, QueryError
 from anomaly_detection.runner import Runner
 
@@ -516,3 +518,78 @@ def test_remaining_training_samples_are_per_series_and_not_a_score(fake_prom):
     fake_prom.handler = lambda p, q: (200, vector())
     runner.evaluate(state, end + 40 * STEP)
     assert metric not in read_export(runner, end + 40 * STEP)
+
+
+def scrape_during_update(monkeypatch, runner, now, key_value):
+    """Scrape from another thread while a replay is inside the update for `key_value`."""
+    seen = []
+    update = SeriesPipeline.update
+
+    def hooked(pipe, ts, value):
+        if value == key_value and not seen:
+            out = []
+            scraper = threading.Thread(
+                target=lambda: out.append(read_export(runner, now)), daemon=True
+            )
+            scraper.start()
+            scraper.join(10)  # only bounds the failure: a blocked scrape never returns here
+            seen.append(out[0] if out else None)
+        return update(pipe, ts, value)
+
+    monkeypatch.setattr(SeriesPipeline, "update", hooked)
+    return seen
+
+
+def test_scrape_is_answered_during_backfill(fake_prom, monkeypatch):
+    end, _ = history()
+    fake_prom.handler = lambda p, q: (
+        200,
+        matrix(({"node": "a"}, [(end, "2")]), ({"node": "b"}, [(end, "3")])),
+    )
+    _, runner = build(fake_prom, model={"kind": "static", "upper": 1})
+    seen = scrape_during_update(monkeypatch, runner, end, 3.0)
+    runner.backfill(runner.states[0], end)
+    (metrics,) = seen
+    assert metrics is not None, "/metrics blocked while history was replayed"
+    # the finished series is complete, the one still replaying is not there at all
+    assert [s.labels["node"] for s in metrics["anomaly_score"]] == ["a"]
+    assert [s.labels["node"] for s in metrics["anomaly_detector_ready"]] == ["a"]
+    assert metrics["anomaly_detector_backfill_complete"][0].value == 0
+    assert len(read_export(runner, end)["anomaly_score"]) == 2
+
+
+def test_scrape_is_answered_during_late_backfill(fake_prom, monkeypatch):
+    end, _ = history()
+    fake_prom.handler = lambda p, q: (200, matrix())
+    _, runner = build(fake_prom, model={"kind": "static", "upper": 1})
+    st = runner.states[0]
+    runner.backfill(st, end)
+    tick = end + 3 * STEP
+    fake_prom.handler = lambda p, q: (
+        (200, matrix(({}, [(end + STEP, "7"), (tick, "2")])))
+        if p.endswith("/query_range")
+        else (200, vector(({}, tick, "2")))
+    )
+    seen = scrape_during_update(monkeypatch, runner, tick, 7.0)
+    runner.evaluate(st, tick)
+    (metrics,) = seen
+    assert metrics is not None, "/metrics blocked while history was replayed"
+    assert metrics["anomaly_value"][0].value == 2  # the old pipeline until the swap
+    (pipe,) = st.pipelines.values()
+    assert pipe.samples == 2
+
+
+def test_interrupted_replay_closes_the_pipeline(fake_prom, monkeypatch):
+    end, _ = history()
+    fake_prom.handler = lambda p, q: (200, matrix(({}, [(end, "2")])))
+    _, runner = build(fake_prom, model={"kind": "static", "upper": 1})
+    closed = []
+
+    def boom(pipe, ts, value):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(SeriesPipeline, "update", boom)
+    monkeypatch.setattr(SeriesPipeline, "close", lambda pipe: closed.append(pipe))
+    with pytest.raises(RuntimeError):
+        runner.backfill(runner.states[0], end)
+    assert len(closed) == 1 and not runner.states[0].pipelines
