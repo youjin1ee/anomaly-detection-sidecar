@@ -6,7 +6,7 @@ name: anomaly-detection
 
 services:
   detector:
-    image: ${AD_IMAGE:-ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.0}
+    image: ${AD_IMAGE:-ghcr.io/youjin1ee/anomaly-detection-sidecar:0.1.1}
     build:
       context: ../..
     environment:
